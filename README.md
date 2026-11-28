@@ -148,6 +148,23 @@ Parent: child terminated
 
 ---
 
+### 9.1 Default behavior (SIGTERM не перехоплено)
+
+$ ./signal_parent_child default
+Parent: sending SIGTERM to child 12345
+Parent: child killed by signal 15
+[child не вивів нічого — завершено негайно]
+
+### 9.2 Власний handler
+
+$ ./signal_parent_child
+Parent: sending SIGTERM to child 12346
+Child: SIGTERM received, cleaning up
+Child: exiting gracefully
+Parent: child exited with 0
+
+**Висновок:** default → миттєве завершення без cleanup; handler → контрольоване завершення.
+
 ## Part IV. Mini-Shell
 
 ### 10. Mini-Shell (`mini_shell.c`)
@@ -159,6 +176,40 @@ Parent: child terminated
 - `echo hello > output.txt` (redirection)
 - `ls -l | wc -l` (pipeline)
 - `exit`
+
+### Архітектура mini-shell
+
+                    USER
+                      │
+                      ▼
+                 MINI-SHELL
+                      │
+              read + parse
+                      │
+     ┌────────────────┼────────────────┐
+     ▼                ▼                ▼
+  Built-in         Command         Pipeline
+  cd / exit           │                │
+                      ▼                ▼
+                    fork()           pipe()
+                      │                │
+                      ▼          ┌─────┴─────┐
+                    Child        ▼           ▼
+                      │      Child 1      Child 2
+                    dup2          │           │
+                      │         dup2        dup2
+                    exec          │           │
+                      │         exec         exec
+                      └──────────┼───────────┘
+                                 ▼
+                               Kernel
+                                 │
+              ┌──────────────────┼──────────────────┐
+              ▼                  ▼                  ▼
+          Processes           Files              Pipes
+              └──────────────────┼──────────────────┘
+                                 ▼
+                          CPU / Memory / I/O
 
 ### 11. Чому `cd` — built-in?
 

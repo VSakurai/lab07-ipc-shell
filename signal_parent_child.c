@@ -1,43 +1,84 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-static void handle_sigterm(int sig)
+static volatile sig_atomic_t got_sigterm = 0;
+
+static void on_sigterm(int signo)
 {
-    (void)sig;
-    const char message[] = "Child: SIGTERM received\n";
-    write(STDOUT_FILENO, message, sizeof(message) - 1);
-    _exit(0);
+    (void)signo;
+    got_sigterm = 1;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
-    pid_t pid = fork();
+    int use_default = 0;
 
+    if (argc > 1 && strcmp(argv[1], "default") == 0) {
+        use_default = 1;
+    }
+
+    pid_t pid = fork();
     if (pid == -1) {
         perror("fork");
         return EXIT_FAILURE;
     }
 
     if (pid == 0) {
-        struct sigaction action = {0};
-        action.sa_handler = handle_sigterm;
-        sigemptyset(&action.sa_mask);
-        sigaction(SIGTERM, &action, NULL);
+        if (!use_default) {
+            struct sigaction sa;
+            memset(&sa, 0, sizeof(sa));
+            sa.sa_handler = on_sigterm;
+            sigemptyset(&sa.sa_mask);
+            sa.sa_flags = 0;
+            if (sigaction(SIGTERM, &sa, NULL) == -1) {
+                perror("sigaction");
+                _exit(EXIT_FAILURE);
+            }
+        }
 
-        while (1) {
+        while (!got_sigterm) {
             pause();
         }
+
+        const char msg[] = "Child: SIGTERM received, cleaning up\n";
+        if (write(STDOUT_FILENO, msg, sizeof(msg) - 1) == -1) {
+        }
+
+        const char msg2[] = "Child: exiting gracefully\n";
+        if (write(STDOUT_FILENO, msg2, sizeof(msg2) - 1) == -1) {
+        }
+
+        _exit(EXIT_SUCCESS);
     }
 
     sleep(2);
-    printf("Parent: sending SIGTERM to child %d\n", pid);
-    kill(pid, SIGTERM);
 
-    waitpid(pid, NULL, 0);
-    printf("Parent: child terminated\n");
+    printf("Parent: sending SIGTERM to child %d\n", (int)pid);
+    fflush(stdout);
+
+    if (kill(pid, SIGTERM) == -1) {
+        perror("kill");
+        return EXIT_FAILURE;
+    }
+
+    int status;
+    if (waitpid(pid, &status, 0) == -1) {
+        perror("waitpid");
+        return EXIT_FAILURE;
+    }
+
+    if (WIFSIGNALED(status)) {
+        printf("Parent: child killed by signal %d\n", WTERMSIG(status));
+    } else if (WIFEXITED(status)) {
+        printf("Parent: child exited with status %d\n", WEXITSTATUS(status));
+    }
 
     return EXIT_SUCCESS;
 }
