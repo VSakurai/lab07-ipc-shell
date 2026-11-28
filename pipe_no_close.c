@@ -21,22 +21,34 @@ int main(void)
     }
 
     if (pid == 0) {
-        close(pipefd[0]);
 
         char buffer[128];
         ssize_t n;
+
         while ((n = read(pipefd[0], buffer, sizeof(buffer))) > 0) {
-            write(STDOUT_FILENO, buffer, n);
+            printf("Child received chunk (%zd bytes)\n", n);
         }
+
+        if (n == -1) {
+            perror("read");
+            exit(EXIT_FAILURE);
+        }
+
+        printf("Child reached EOF\n");
 
         close(pipefd[0]);
         exit(EXIT_SUCCESS);
     }
 
     const char message[] = "Message from parent\n";
-    write(pipefd[1], message, strlen(message));
+
+    if (write(pipefd[1], message, strlen(message)) == -1) {
+        perror("write");
+    }
 
     waitpid(pid, NULL, 0);
+
+    close(pipefd[1]);
 
     return EXIT_SUCCESS;
 }
